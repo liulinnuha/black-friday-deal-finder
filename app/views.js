@@ -2,7 +2,8 @@
 // into the page. The verdict is the "is it really a deal" signal: it is computed from
 // the discount alone, so a deal cannot talk its way into a better grade than its price
 // earns. A deep cut on a genuine usual price is a true deal; a small cut is a modest
-// one, however loud the sale banner is.
+// one, however loud the sale banner is. The "New low" tag is different: it appears
+// only where the deal's cited source itself calls the price a lowest or all-time low.
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const usd = (n) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
@@ -20,36 +21,48 @@ export function verdict(d) {
 const day = (iso) =>
   new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
 
-export function card(d) {
+const shortDay = (iso) =>
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
+
+export function row(d) {
   const v = verdict(d);
-  return `<article class="card">
-  <h3><a href="#/deal/${encodeURIComponent(d.id)}">${escape(d.title)}</a></h3>
-  <p class="meta"><span class="store">${escape(d.store)}</span> · <span class="cat">${escape(d.category)}</span></p>
-  <p class="price"><strong>${usd(d.price)}</strong> <s>${usd(d.was)}</s> <span class="off">${percentOff(d)}% off</span></p>
-  <p class="save">You save ${usd(saved(d))}</p>
-  <p><span class="verdict ${v.cls}">${v.label}</span></p>
-  <p class="why">${escape(d.why)}</p>
-  <p class="checked">Checked ${day(d.checked)} · read in ${escape(d.source)}</p>
-  <p><a class="buy" href="${escape(d.url)}" rel="noopener">Find it at ${escape(d.store)} →</a></p>
+  const low = d.newLow ? `<span class="newlow">★ New low</span>` : "";
+  return `<article class="row">
+  <div class="r-main">
+    <h3><a href="#/deal/${encodeURIComponent(d.id)}">${escape(d.title)}</a></h3>
+    <p class="r-meta"><span class="store">${escape(d.store)}</span> · ${escape(d.category)}</p>
+    <p class="r-checked">Checked ${shortDay(d.checked)} · read in ${escape(d.source)}</p>
+  </div>
+  <p class="r-price"><strong>${usd(d.price)}</strong> <s>${usd(d.was)}</s> <span class="off">${percentOff(d)}% off</span></p>
+  <div class="r-mid">
+    <p class="save">You save ${usd(saved(d))}</p>
+    <span class="verdict ${v.cls}">${v.label}</span>${low}
+  </div>
+  <div class="r-buy"><a class="buy" href="${escape(d.url)}" rel="noopener">Find it at ${escape(d.store)} →</a></div>
 </article>`;
 }
 
 export function rows(deals) {
   if (deals.length === 0) return '<p class="empty">No deal matches those filters. Loosen the discount or clear the search.</p>';
-  return `<div class="grid">${deals.map(card).join("")}</div>`;
+  return `<div class="rows">${deals.map(row).join("")}</div>`;
+}
+
+function options(values, current, allLabel) {
+  return [`<option value="" ${current === "" ? "selected" : ""}>${allLabel}</option>`]
+    .concat(values.map((v) => `<option value="${escape(v)}" ${current === v ? "selected" : ""}>${escape(v)}</option>`))
+    .join("");
 }
 
 export function list(state, counts) {
-  const isDefault = state.q === "" && state.category === "" && state.store === "" && state.minOff === 0 && state.sort === "best";
-  const cats = counts.categories.map((c) => `<button type="button" data-cat="${escape(c)}" class="${state.category === c ? "on" : ""}">${escape(c)} (${counts.byCategory[c] || 0})</button>`).join("");
-  const sts = counts.stores.map((s) => `<button type="button" data-store="${escape(s)}" class="${state.store === s ? "on" : ""}">${escape(s)} (${counts.byStore[s] || 0})</button>`).join("");
-  const discounts = [
+  const catOpts = options(counts.categories, state.category, "All categories");
+  const storeOpts = options(counts.stores, state.store, "All stores");
+  const minOpts = [
     ["0", "Any discount"],
     ["20", "20% off or more"],
     ["40", "40% off or more"],
     ["50", "50% off or more"],
   ]
-    .map(([v, label]) => `<button type="button" data-min="${v}" class="${String(state.minOff) === v ? "on" : ""}">${label}</button>`)
+    .map(([v, label]) => `<option value="${v}" ${String(state.minOff) === v ? "selected" : ""}>${label}</option>`)
     .join("");
   const sorts = [
     ["best", "Best deals first"],
@@ -60,27 +73,34 @@ export function list(state, counts) {
     .map(([v, label]) => `<option value="${v}" ${state.sort === v ? "selected" : ""}>${label}</option>`)
     .join("");
   return `<h1>Black Friday deals, checked today</h1>
-<p class="lede">${counts.total} real deals from ${counts.stores.length} stores, each price read at the store or in a deals source that names it, on ${day(counts.checked)}. Every deal carries its verdict: a deep cut on a genuine usual price is a true deal, a small one is a modest cut.</p>
-<section class="filters" aria-label="Search and filters">
-  <p><label>Search <input type="search" id="q" value="${escape(state.q)}" placeholder="Try “headphones” or “TV”"></label></p>
-  <p class="chips" data-group="cat"><span class="chip-label">Category</span><button type="button" data-cat="" class="${state.category === "" ? "on" : ""}">All</button>${cats}</p>
-  <p class="chips" data-group="store"><span class="chip-label">Store</span><button type="button" data-store="" class="${state.store === "" ? "on" : ""}">All</button>${sts}</p>
-  <p class="chips" data-group="min"><span class="chip-label">Discount</span>${discounts}</p>
-  <p><label>Sort <select id="sort">${sorts}</select></label> <span class="count" id="count">${counts.shown} of ${counts.total} deals</span></p>
+<p class="lede">${counts.total} real deals from ${counts.stores.length} stores, every price checked ${day(counts.checked)}.</p>
+<section class="stats" aria-label="Sale totals">
+  <div class="stat"><b>${counts.total}</b><span>deals checked</span></div>
+  <div class="stat"><b>${counts.stores.length}</b><span>stores</span></div>
+  <div class="stat"><b>${counts.newLows}</b><span>new lows</span></div>
+  <div class="stat"><b>${usd(counts.totalSaved)}</b><span>total you could save</span></div>
+  <div class="stat"><b>${usd(counts.biggestSave)}</b><span>biggest single saving</span></div>
 </section>
-<section class="best" id="best" aria-label="Best deals" ${isDefault ? "" : 'hidden'}>
-  <h2>Best of the sale</h2>
-  <p class="lede">The five deepest true deals, by discount and dollars saved.</p>
-  <div class="grid">${counts.best.map(card).join("")}</div>
+<section class="filters" aria-label="Search and filters">
+  <div class="frow">
+    <input type="search" id="q" value="${escape(state.q)}" placeholder="Search deals — try “headphones” or “TV”" aria-label="Search deals">
+    <label>Sort <select id="sort">${sorts}</select></label>
+  </div>
+  <div class="frow">
+    <label>Category <select id="cat">${catOpts}</select></label>
+    <label>Store <select id="store">${storeOpts}</select></label>
+    <label>Discount <select id="min">${minOpts}</select></label>
+    <span class="count" id="count">${counts.shown} of ${counts.total} deals</span>
+  </div>
 </section>
 <section aria-label="All deals">
-  <h2>All deals</h2>
   <div id="results">${rows(counts.shownDeals)}</div>
 </section>`;
 }
 
-export function deal(d, others) {
+export function deal(d, others, more) {
   const v = verdict(d);
+  const low = d.newLow ? `<span class="newlow">★ New low</span>` : "";
   const elsewhere =
     others.length === 0
       ? "<p>Only one store in this board lists it today.</p>"
@@ -92,7 +112,8 @@ export function deal(d, others) {
           .join("")}</tbody></table>`;
   return `<p><a href="#/">&larr; All deals</a></p>
 <h1>${escape(d.title)}</h1>
-<p><span class="verdict ${v.cls}">${v.label}</span> <span class="off">${percentOff(d)}% off</span></p>
+<p><span class="verdict ${v.cls}">${v.label}</span>${low} <span class="off">${percentOff(d)}% off</span></p>
+<p class="detail-price"><strong>${usd(d.price)}</strong> <s>${usd(d.was)}</s> · You save ${usd(saved(d))}</p>
 <p class="lede">${escape(d.why)}</p>
 <dl>
   <dt>Store</dt><dd>${escape(d.store)}</dd>
@@ -107,7 +128,9 @@ export function deal(d, others) {
 <h2>Same product at other stores</h2>
 ${elsewhere}
 <h2>How the verdict works</h2>
-<p>50% off or more is a true deal, 30–49% a good deal, 20–29% a fair deal, under 20% a modest cut. The verdict comes from the two prices alone — never from the store's own sale badge.</p>`;
+<p>50% off or more is a true deal, 30–49% a good deal, 20–29% a fair deal, under 20% a modest cut. The verdict comes from the two prices alone — never from the store's own sale badge. A “New low” tag means the cited source itself calls the price a lowest or all-time low.</p>
+<h2>More deals to check</h2>
+<div class="rows">${more.map(row).join("")}</div>`;
 }
 
 export function missing() {

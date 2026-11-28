@@ -1,6 +1,6 @@
 // Deal Beacon: a working deal finder on hash routes. The list reads its filters from
-// the hash, so a link can open a filtered view; the search box, the chips and the sort
-// re-render the list in place, with no network.
+// the hash, so a link can open a filtered view; the search box, the selects and the
+// sort re-render the list in place, with no network.
 //
 //   #/                              the list, best deals first
 //   #/?q=headphones&cat=Audio      the list, filtered
@@ -62,25 +62,24 @@ export function sortDeals(shown, sort) {
 }
 
 function counts(shownDeals) {
-  const byCategory = {};
-  const byStore = {};
+  let totalSaved = 0;
+  let biggestSave = 0;
+  let newLows = 0;
   for (const d of deals) {
-    byCategory[d.category] = (byCategory[d.category] || 0) + 1;
-    byStore[d.store] = (byStore[d.store] || 0) + 1;
+    totalSaved += saved(d);
+    if (saved(d) > biggestSave) biggestSave = saved(d);
+    if (d.newLow) newLows += 1;
   }
-  const best = sortDeals(deals, "best")
-    .filter((d) => verdict(d).rank === 0)
-    .slice(0, 5);
   return {
     total: deals.length,
     shown: shownDeals.length,
     shownDeals,
     categories,
     stores,
-    byCategory,
-    byStore,
     checked: CHECKED,
-    best,
+    totalSaved: Math.round(totalSaved * 100) / 100,
+    biggestSave: Math.round(biggestSave * 100) / 100,
+    newLows,
   };
 }
 
@@ -91,13 +90,17 @@ function render() {
     const found = deals.find((d) => d.id === state.id);
     document.title = `${found ? found.title : "Not found"} | Deal Beacon`;
     const others = found ? sortDeals(deals.filter((d) => d.product === found.product && d.id !== found.id), "price") : [];
-    app.innerHTML = found ? deal(found, others) : missing();
+    const more = found ? sortDeals(deals.filter((d) => d.product !== found.product), "best").slice(0, 3) : [];
+    app.innerHTML = found ? deal(found, others, more) : missing();
   } else {
     document.title = "Deal Beacon — Black Friday deals, checked today";
     const shown = sortDeals(applyFilters(state), state.sort);
     app.innerHTML = list(state, counts(shown));
     const search = app.querySelector("#q");
     const sort = app.querySelector("#sort");
+    const cat = app.querySelector("#cat");
+    const store = app.querySelector("#store");
+    const min = app.querySelector("#min");
     const results = app.querySelector("#results");
     const count = app.querySelector("#count");
     search.addEventListener("input", () => {
@@ -105,32 +108,24 @@ function render() {
       const next = sortDeals(applyFilters(state), state.sort);
       results.innerHTML = rows(next);
       count.textContent = `${next.length} of ${deals.length} deals`;
-      const best = app.querySelector("#best");
-      if (best) best.hidden = search.value.trim() !== "";
       window.__shotReady = true;
     });
     sort.addEventListener("change", () => {
       state.sort = sort.value;
       writeState(state);
     });
-    app.querySelectorAll("[data-cat]").forEach((b) =>
-      b.addEventListener("click", () => {
-        state.category = b.dataset.cat;
-        writeState(state);
-      }),
-    );
-    app.querySelectorAll("[data-store]").forEach((b) =>
-      b.addEventListener("click", () => {
-        state.store = b.dataset.store;
-        writeState(state);
-      }),
-    );
-    app.querySelectorAll("[data-min]").forEach((b) =>
-      b.addEventListener("click", () => {
-        state.minOff = Number(b.dataset.min);
-        writeState(state);
-      }),
-    );
+    cat.addEventListener("change", () => {
+      state.category = cat.value;
+      writeState(state);
+    });
+    store.addEventListener("change", () => {
+      state.store = store.value;
+      writeState(state);
+    });
+    min.addEventListener("change", () => {
+      state.minOff = Number(min.value);
+      writeState(state);
+    });
   }
   window.scrollTo(0, 0);
   window.__shotReady = true;
